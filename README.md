@@ -10,7 +10,7 @@ A fully local, PDF-based Retrieval-Augmented Generation system built for academi
 - Embeds chunks with Sentence Transformers (`all-MiniLM-L6-v2`)
 - Indexes embeddings using FAISS for fast vector search
 - Reranks candidates with a CrossEncoder (`ms-marco-MiniLM-L-6-v2`)
-- Generates grounded answers via a local LLM (Ollama + LLaMA 3)
+- Generates grounded answers via a local LLM (Ollama + LLaMA 3.2 3B)
 - Exposes everything through a REST API (FastAPI) and a browser UI (Streamlit)
 
 No paid APIs. Everything runs locally.
@@ -65,11 +65,11 @@ pip install -r requirements.txt
 
 ```bash
 # Install Ollama from https://ollama.com
-ollama pull llama3:8b
+ollama pull llama3.2:3b
 ollama serve
 ```
 
-> The model choice depends on your system specs. `llama3:8b` is the default — swap it in `api.py` / `rag_rerank.py` if needed.
+> The model choice depends on your system specs. `llama3.2:3b` is the default — swap it in `api.py` / `rag_rerank.py` if needed.
 
 ---
 
@@ -153,9 +153,13 @@ Open `http://localhost:8501` in your browser.
 ```json
 {
   "query": "What is the main contribution of this paper?",
-  "top_k": 5
+  "top_k": 5,
+  "max_tokens": 128
 }
 ```
+
+> `top_k` controls how many reranked chunks are passed to the LLM (default 5). The retriever always fetches 20 candidates first, then reranks down to `top_k`.
+> `max_tokens` controls the maximum length of the generated answer (default 128). Increase for longer, more detailed responses.
 
 #### `/query` response
 
@@ -182,11 +186,16 @@ Open `http://localhost:8501` in your browser.
 The UI connects to the FastAPI server and provides:
 
 - A question input box with an **Ask** button
-- Adjustable **Top-K** sources slider (sidebar)
+- **Top-K sources slider** (sidebar) — genuinely controls how many reranked chunks are sent to the LLM; the value is passed directly in the `/query` request body
+- **Max tokens slider** (sidebar) — controls the maximum length of the generated answer (default 128, max 512); increase for complex questions that need longer responses
 - A **Run /index** button to trigger the full indexing pipeline without touching the terminal
-- Live API health status (online/offline, index ready, active model)
+- API health status (online/offline, index ready, active model name)
 - Expandable source cards showing chunk text, FAISS score, and rerank score
 - Configurable API URL for remote deployments
+
+**Known limitations of the UI:**
+- The health check confirms the FastAPI server is up and the FAISS index exists, but **does not verify whether Ollama is running**. If Ollama is down, the UI will appear healthy until a query fails with a connection error.
+- Ollama cannot be started from the UI — you must run `ollama serve` in a terminal before launching the app.
 
 > To connect to an API running on another machine, update the `API_URL` in the sidebar or change the default in `streamlit_app.py`.
 
@@ -207,7 +216,7 @@ FAISS search → top-20 candidates
 CrossEncoder rerank (ms-marco-MiniLM-L-6-v2) → top-5
   │
   ▼
-Prompt construction + Ollama (llama3:8b)
+Prompt construction + Ollama (llama3.2:3b)
   │
   ▼
 Grounded answer + source citations

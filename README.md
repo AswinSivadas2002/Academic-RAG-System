@@ -25,13 +25,13 @@ Academic-RAG-System/
 │   ├── ingest.py        # PDF ingestion → documents.json
 │   ├── chunking.py      # Token-aware text chunking
 │   ├── embed.py         # Embedding generation
-│   └── index.py         # FAISS index creation
+│   ├── index.py         # FAISS index creation
+│   └── rag_rerank.py    # CLI: end-to-end RAG pipeline with reranking
 │
 ├── data/
 │   ├── raw/             # Place your input PDFs here
 │   └── artifacts/       # Generated chunks, embeddings, index (git-ignored)
 │
-├── rag_rerank.py        # CLI: end-to-end RAG pipeline with reranking
 ├── api.py               # FastAPI server (REST interface)
 ├── streamlit_app.py     # Streamlit browser UI
 ├── requirements.txt
@@ -112,7 +112,7 @@ python src/index.py
 **Step 5 — Query**
 
 ```bash
-python rag_rerank.py
+python src/rag_rerank.py
 ```
 
 ---

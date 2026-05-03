@@ -163,6 +163,7 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("### 🔧 Settings")
     top_k = st.slider("Top-K sources", min_value=1, max_value=10, value=5)
+    max_tokens = st.slider("Max tokens", min_value=64, max_value=512, value=128, step=64)
     api_url_input = st.text_input("API URL", value=API_URL)
     if api_url_input != API_URL:
         API_URL = api_url_input
@@ -214,7 +215,7 @@ if submit:
             try:
                 response = requests.post(
                     f"{API_URL}/query",
-                    json={"query": query.strip(), "top_k": top_k},
+                    json={"query": query.strip(), "top_k": top_k,"max_tokens": max_tokens},
                     timeout=180,
                 )
                 elapsed = time.time() - t0

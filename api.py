@@ -42,7 +42,7 @@ RERANKER_MODEL  = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 FAISS_TOP_K     = 20
 FINAL_TOP_K     = 5
 OLLAMA_URL      = "http://localhost:11434/api/generate"
-OLLAMA_MODEL    = "llama3:8b"
+OLLAMA_MODEL    = "llama3.2:3b"
 
 # ── Load models once at startup ───────────────────────────────────────────────
 print("Loading embedding model...")
@@ -79,6 +79,7 @@ def _load_index_and_chunks():
 class QueryRequest(BaseModel):
     query: str
     top_k: int = FINAL_TOP_K          # caller can override
+    max_tokens: int = 128
 
 
 class ChunkResult(BaseModel):
@@ -251,7 +252,7 @@ Answer:"""
                 "options": {
                     "temperature": 0.2,
                     "top_p":       0.9,
-                    "num_predict": 512,
+                    "num_predict": request.max_tokens,
                 },
             },
             timeout=120,

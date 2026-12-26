@@ -1,4 +1,6 @@
 from app.graph.state import RAGState
+from app.llm import ask_llm
+
 
 def retrieve(state: RAGState):
     return {
@@ -11,7 +13,17 @@ def retrieve(state: RAGState):
 
 def generate(state: RAGState):
     ch = state["chunks"]
-    joined_ch=" ".join(ch)
+    q=state["question"]
+    joined_ch="\n\n".join(ch)
+    prompt = f"""Answer the question using only the context below.
+Do not add anything from your own knowledge.
+If the context does not contain the answer, reply exactly: Not in your documents.
+
+Context:
+{joined_ch}
+
+Question: {q}
+"""
     return {
-        "answer": joined_ch    
+        "answer": ask_llm(prompt)    
         }

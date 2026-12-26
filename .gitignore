@@ -18,3 +18,9 @@ huggingface/
 
 # Ollama
 .ollama/
+
+# docs
+docs/
+
+#env
+.env

@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     llm_api_key: str
     llm_model: str
     llm_temperature: float | None = None
+    qdrant_url: str = "http://localhost:6333"
 
 
 settings = Settings()

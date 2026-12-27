@@ -11,6 +11,9 @@ builder.add_edge("retrieve","generate")
 builder.add_edge("generate",END)
 graph=builder.compile()
 
-
 if __name__ == "__main__":
-    print(graph.invoke({"question": "What is attention?"}))
+    result = graph.invoke({"question": "How does ELMo build word representations?"})
+    for c in result["chunks"]:
+        print(c["filename"], "p.", c["page"])
+    print()
+    print(result["answer"])

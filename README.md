@@ -37,6 +37,19 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and [
 git clone https://github.com/AswinSivadas2002/Academic-RAG-System.git
 cd Academic-RAG-System
 cp .env.example .env
+```
+
+Fill in `.env`. For Ollama:
+
+```
+LLM_BASE_URL=http://localhost:11434/v1
+LLM_API_KEY=ollama
+LLM_MODEL=granite4.1:3b
+```
+
+Then download the model and start everything:
+
+```bash
 ollama pull granite4.1:3b
 docker compose up --build
 ```

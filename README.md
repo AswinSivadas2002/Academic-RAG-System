@@ -1,240 +1,140 @@
 # Academic RAG System
 
-A fully local, PDF-based Retrieval-Augmented Generation system built for academic documents — research papers, lecture notes, and study materials. Supports both a CLI pipeline and a FastAPI + Streamlit interface.
+Ask questions about your lecture PDFs and get answers that cite the file and page.
 
----
+Built with LangGraph, Qdrant, FastAPI and Streamlit, traced with Langfuse, and run with Docker Compose.
+It can run fully locally with Ollama, or use any OpenAI-compatible LLM.
 
-## What it does
+## How it works
 
-- Ingests and chunks academic PDFs
-- Embeds chunks with Sentence Transformers (`all-MiniLM-L6-v2`)
-- Indexes embeddings using FAISS for fast vector search
-- Reranks candidates with a CrossEncoder (`ms-marco-MiniLM-L-6-v2`)
-- Generates grounded answers via a local LLM (Ollama + LLaMA 3.2 3B)
-- Exposes everything through a REST API (FastAPI) and a browser UI (Streamlit)
-
-No paid APIs. Everything runs locally.
-
----
-
-## Project Structure
-
-```
-Academic-RAG-System/
-├── src/
-│   ├── ingest.py        # PDF ingestion → documents.json
-│   ├── chunking.py      # Token-aware text chunking
-│   ├── embed.py         # Embedding generation
-│   ├── index.py         # FAISS index creation
-│   └── rag_rerank.py    # CLI: end-to-end RAG pipeline with reranking
-│
-├── data/
-│   ├── raw/             # Place your input PDFs here
-│   └── artifacts/       # Generated chunks, embeddings, index (git-ignored)
-│
-├── api.py               # FastAPI server (REST interface)
-├── streamlit_app.py     # Streamlit browser UI
-├── requirements.txt
-├── .gitignore
-└── README.md
+```mermaid
+flowchart LR
+    B[Browser] --> UI[Streamlit UI]
+    UI --> API[FastAPI]
+    subgraph G[LangGraph]
+        R[retrieve] --> A[generate]
+    end
+    API --> G
+    R --> Q[(Qdrant)]
+    A --> L[LLM]
+    G -. traces .-> F[Langfuse]
 ```
 
----
+**Adding a PDF:** the text of each page is cleaned (repeated headers and duplicate slides are removed), split
+into chunks that never cross a page, and stored in Qdrant with its course, filename and page number.
 
-## Setup
+**Asking a question:**
 
-### 1. Clone and create a virtual environment
+1. `retrieve` searches Qdrant by meaning (dense vectors) and by keyword (BM25), and merges the two rankings.
+2. `generate` sends the best five chunks to the LLM, which must answer from them, cite its sources, or reply
+   "Not in your documents."
+
+## Run it with Docker
+
+You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and [Ollama](https://ollama.com).
 
 ```bash
 git clone https://github.com/AswinSivadas2002/Academic-RAG-System.git
 cd Academic-RAG-System
-python -m venv .venv
-# Linux/macOS
-source .venv/bin/activate
-# Windows
-.venv\Scripts\activate
+cp .env.example .env
+ollama pull granite4.1:3b
+docker compose up --build
 ```
 
-### 2. Install dependencies
+The first build takes a few minutes. Then open:
+
+- **App:** http://localhost:8501. Add a PDF in the sidebar, then ask about it.
+- **API docs:** http://localhost:8000/docs
+
+PDFs need selectable text; scanned pages are not supported.
+
+`docker compose down` stops everything and keeps your documents. Adding `-v` deletes them too.
+
+## Settings
+
+Settings come from environment variables, or a `.env` file. See [.env.example](.env.example).
+
+| Variable | Purpose |
+|---|---|
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | Which LLM to use |
+| `LLM_TEMPERATURE` | Optional; some models reject it |
+| `QDRANT_URL` | Defaults to `http://localhost:6333` |
+| `API_URL` | Where the UI finds the API; defaults to `http://localhost:8000` |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Optional tracing |
+
+`docker-compose.yml` sets `LLM_BASE_URL` to Ollama on your machine. To use a cloud LLM with Compose, change it there.
+
+Without Langfuse keys, the API logs a Langfuse "Authentication error". That is harmless; tracing is just switched off.
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/ask` | Ask a question; returns the answer and the pages searched |
+| `POST` | `/documents` | Upload a PDF with a course name. The same course and filename replaces the old version |
+| `GET` | `/health` | The API is running |
+| `GET` | `/ready` | Qdrant is reachable and the search models are loaded |
 
 ```bash
-pip install -r requirements.txt
+curl -X POST http://localhost:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "What is LoRA?"}'
 ```
 
-### 3. Install Ollama and pull the model
+If the LLM is unavailable the API returns 502, and if Qdrant is unavailable it returns 503.
+
+## Development
+
+Install [uv](https://docs.astral.sh/uv/), then run each of these in its own terminal:
 
 ```bash
-# Install Ollama from https://ollama.com
-ollama pull llama3.2:3b
-ollama serve
+docker compose up qdrant
+uv run uvicorn app.api:app --reload
+uv run --group ui streamlit run ui/streamlit_app.py
 ```
 
-> The model choice depends on your system specs. `llama3.2:3b` is the default — swap it in `api.py` / `rag_rerank.py` if needed.
-
----
-
-## Usage
-
-There are two ways to run the system: **CLI** (manual step-by-step) or **API + UI** (recommended).
-
----
-
-### Option A — CLI pipeline
-
-Run each step manually from the project root.
-
-**Step 1 — Ingest PDFs**
-
-Place your PDFs in `data/raw/`, then:
+Run the tests. They use a fake LLM and an in-memory Qdrant, so nothing else needs to be running:
 
 ```bash
-python src/ingest.py
+uv run pytest
 ```
 
-**Step 2 — Chunk documents**
+Load a whole folder of PDFs:
 
 ```bash
-python src/chunking.py
+uv run python -m app.ingest "path/to/folder" --course "Course name"
 ```
 
-**Step 3 — Generate embeddings**
-
-```bash
-python src/embed.py
-```
-
-**Step 4 — Build FAISS index**
-
-```bash
-python src/index.py
-```
-
-**Step 5 — Query**
-
-```bash
-python src/rag_rerank.py
-```
-
----
-
-### Option B — FastAPI + Streamlit (recommended)
-
-#### Start the API server
-
-```bash
-uvicorn api:app --host 0.0.0.0 --port 8000
-```
-
-The API will be available at `http://localhost:8000`. Interactive docs at `http://localhost:8000/docs`.
-
-#### Start the Streamlit UI
-
-In a separate terminal:
-
-```bash
-streamlit run streamlit_app.py
-```
-
-Open `http://localhost:8501` in your browser.
-
----
-
-## API Reference
-
-| Method | Endpoint  | Description                                              |
-|--------|-----------|----------------------------------------------------------|
-| GET    | `/health` | Check API status, index readiness, and active model      |
-| POST   | `/ingest` | Upload one or more PDFs (multipart) — saves to `data/raw/` and ingests |
-| POST   | `/index`  | Run full pipeline: chunk → embed → build FAISS index     |
-| POST   | `/query`  | Ask a question, get a grounded answer with ranked sources |
-
-#### `/query` request body
-
-```json
-{
-  "query": "What is the main contribution of this paper?",
-  "top_k": 5,
-  "max_tokens": 128
-}
-```
-
-> `top_k` controls how many reranked chunks are passed to the LLM (default 5). The retriever always fetches 20 candidates first, then reranks down to `top_k`.
-> `max_tokens` controls the maximum length of the generated answer (default 128). Increase for longer, more detailed responses.
-
-#### `/query` response
-
-```json
-{
-  "query": "...",
-  "answer": "...",
-  "sources": [
-    {
-      "chunk_id": "...",
-      "source_file": "paper.pdf",
-      "rerank_score": 0.912,
-      "faiss_score": 0.847,
-      "text": "..."
-    }
-  ]
-}
-```
-
----
-
-## Streamlit UI
-
-The UI connects to the FastAPI server and provides:
-
-- A question input box with an **Ask** button
-- **Top-K sources slider** (sidebar) — genuinely controls how many reranked chunks are sent to the LLM; the value is passed directly in the `/query` request body
-- **Max tokens slider** (sidebar) — controls the maximum length of the generated answer (default 128, max 512); increase for complex questions that need longer responses
-- A **Run /index** button to trigger the full indexing pipeline without touching the terminal
-- API health status (online/offline, index ready, active model name)
-- Expandable source cards showing chunk text, FAISS score, and rerank score
-- Configurable API URL for remote deployments
-
-**Known limitations of the UI:**
-- The health check confirms the FastAPI server is up and the FAISS index exists, but **does not verify whether Ollama is running**. If Ollama is down, the UI will appear healthy until a query fails with a connection error.
-- Ollama cannot be started from the UI — you must run `ollama serve` in a terminal before launching the app.
-
-> To connect to an API running on another machine, update the `API_URL` in the sidebar or change the default in `streamlit_app.py`.
-
----
-
-## Retrieval Pipeline
+## Project layout
 
 ```
-Query
-  │
-  ▼
-Embed query (all-MiniLM-L6-v2)
-  │
-  ▼
-FAISS search → top-20 candidates
-  │
-  ▼
-CrossEncoder rerank (ms-marco-MiniLM-L-6-v2) → top-5
-  │
-  ▼
-Prompt construction + Ollama (llama3.2:3b)
-  │
-  ▼
-Grounded answer + source citations
+app/
+  graph/        LangGraph state, nodes and graph
+  ingest.py     PDF -> pages -> chunks
+  store.py      Qdrant storage and hybrid search
+  llm.py        LLM client
+  api.py        FastAPI endpoints
+  config.py     Settings
+ui/             Streamlit screen
+tests/
+Dockerfile.api, Dockerfile.ui, docker-compose.yml
 ```
 
----
+## Known limits
 
-## Limitations
+- Each question is answered on its own; follow-up questions are not understood yet.
+- Small local models sometimes miss an answer that is in the retrieved text, or cite the wrong page. Check the source.
+- Abbreviations can miss: "What is an LLM?" finds weaker slides than "What is a large language model?"
 
-- No hybrid search (BM25 + dense) yet
-- Retrieval may favour experiment-heavy sections in long papers
-- Designed for small-to-medium document collections
-- LLM quality depends on the Ollama model pulled locally
+## Roadmap
 
----
+- [x] 0.1: retrieve and answer with page citations, on Docker Compose
+- [ ] Deployment: Kubernetes, Helm, GitLab CI and ArgoCD
+- [ ] 0.2: check the evidence, and rewrite the search once if it is weak
+- [ ] 0.3: split broad questions into subtopics searched in parallel
+- [ ] 0.4: follow-up questions
+- [ ] 0.5: streamed answers
 
-## Requirements
+## License
 
-- Python 3.9+
-- [Ollama](https://ollama.com) running locally
-- CUDA-capable GPU recommended for faster embedding (CPU works too)
+[MIT](LICENSE)
